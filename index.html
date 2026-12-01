@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow,noarchive" />
+  <title>Web3D Qwen3.8-27B · VL-SFT Epoch 1 + Anneal Training Curves</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #0f172a;
+      --panel2: #141f38;
+      --border: #1e2d4a;
+      --text: #e6eefb;
+      --muted: #8da2c0;
+      --amber: #f59e0b;
+      --blue: #3b82f6;
+      --cyan: #06b6d4;
+      --green: #10b981;
+      --purple: #a855f7;
+      --rose: #f43f5e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      line-height: 1.45;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 10px var(--cyan);
+    }
+    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.2px; }
+    .sub { font-size: 12px; color: var(--muted); }
+    .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+    .badge {
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #6ee7b7;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 11px;
+    }
+    main { max-width: 1480px; margin: 0 auto; padding: 18px; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 15px;
+    }
+    .kpi .k-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
+    .kpi .k-val { font-size: 23px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kpi .k-note { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .extra-divider {
+      margin: 18px 0 12px;
+      padding: 8px 13px;
+      background: rgba(20, 31, 56, 0.72);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--cyan);
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #dbeafe;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      position: relative;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 8px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .card-title { font-size: 13px; font-weight: 600; }
+    .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+    .leg-item { display: inline-flex; align-items: center; gap: 4px; }
+    .swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+    canvas { width: 100%; height: 250px; display: block; cursor: crosshair; }
+    .tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: rgba(10, 15, 28, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-size: 11.5px;
+      color: var(--text);
+      z-index: 99;
+      display: none;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+      font-variant-numeric: tabular-nums;
+    }
+    .table-wrap {
+      margin-top: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+    th { background: var(--panel2); color: var(--muted); font-weight: 600; }
+    tr.highlight-row { background: rgba(16, 185, 129, 0.08); }
+    #statusBanner { padding: 40px 20px; text-align: center; color: var(--muted); font-size: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="dot"></span>
+      <div>
+        <h1>Qwen3.8-27B · VL-SFT Stage 1 (Epoch 1) → Stage 2 (Anneal Final) Training Telemetry</h1>
+        <div class="sub" id="hdrSub">正在解密并加载完整 SFT 双阶段训练曲线…</div>
+      </div>
+    </div>
+    <div class="controls">
+      <span class="badge">COMPLETED · 128×H200 · AES-256-GCM</span>
+      <label>EMA 平滑 <input type="range" id="emaSlider" min="0" max="95" value="85" style="vertical-align:middle;width:90px" /> <span id="emaLabel">0.85</span></label>
+    </div>
+  </header>
+
+  <div id="statusBanner">正在读取并解密训练指标数据包…</div>
+  <main id="appMain" style="display:none">
+    <section class="kpis" id="kpiRow"></section>
+    <div class="extra-divider">Stage 1 (`VL-SFT Epoch 1`: Step 1–347, Peak LR 5e-5) → 橙色竖线无缝衔接 → Stage 2 (`VL-SFT Anneal Final`: Step 348–735, Cosine 2.5e-5 → 2.5e-6)｜紫色竖线 = 落盘评测检查点</div>
+    <section class="grid" id="chartGrid"></section>
+
+    <div class="extra-divider">核心落盘检查点 (`ep1_iter288` → `anneal_iter95` → `anneal_iter287` → `anneal_final_iter387`) 与零泄漏盲测进展总表</div>
+    <section class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Checkpoint</th>
+            <th>阶段说明</th>
+            <th>全局步 (阶段步)</th>
+            <th>Loss (EMA)</th>
+            <th>Grad Norm</th>
+            <th>Learning Rate</th>
+            <th>Core-20 总分</th>
+            <th>Tier1 渲染</th>
+            <th>Tier2 交互</th>
+            <th>Tier3 审美</th>
+            <th>VLM 审美 Q</th>
+            <th>Rubric 通过率</th>
+            <th>交互验证率</th>
+            <th>Claude Code All-30 盲测</th>
+          </tr>
+        </thead>
+        <tbody id="ckptTbody"></tbody>
+      </table>
+    </section>
+
+    <div class="extra-divider">SFT 逐步采样明细（每 15 步及关键边界步摘录）</div>
+    <section class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>全局 Step</th>
+            <th>所属阶段</th>
+            <th>阶段内 Step</th>
+            <th>Raw Loss</th>
+            <th>EMA Loss</th>
+            <th>Grad Norm</th>
+            <th>Learning Rate</th>
+            <th>Tokens / Step</th>
+            <th>训练吞吐 (tok/s)</th>
+            <th>单卡算力 (TFLOPs)</th>
+            <th>单步耗时 (s)</th>
+          </tr>
+        </thead>
+        <tbody id="stepTbody"></tbody>
+      </table>
+    </section>
+  </main>
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+    const RAW_DATA_URLS = [
+      "https://raw.githubusercontent.com/lyumanshanye/w3d-sft-curves-8c2f4a/main/data/payload.enc.json",
+      "./data/payload.enc.json"
+    ];
+    let latestData = null;
+
+    function b64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function hexToBytes(hex) {
+      const clean = hex.trim();
+      const out = new Uint8Array(clean.length / 2);
+      for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.substr(i * 2, 2), 16);
+      return out;
+    }
+
+    async function loadPayload() {
+      const m = (location.hash || "").match(/k=([0-9a-fA-F]{64})/);
+      if (!m) throw new Error("URL 缺少访问密钥参数 (#k=...)");
+      const keyBytes = hexToBytes(m[1]);
+      let enc = null;
+      for (const u of RAW_DATA_URLS) {
+        try {
+          const r = await fetch(u + "?t=" + Date.now(), { cache: "no-store" });
+          if (r.ok) { enc = await r.json(); break; }
+        } catch (_) {}
+      }
+      if (!enc) throw new Error("无法获取加密曲线数据包");
+      const ck = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["decrypt"]);
+      const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(enc.iv) }, ck, b64ToBytes(enc.ct));
+      return JSON.parse(new TextDecoder().decode(pt));
+    }
+
+    function smoothSeries(vals, weight) {
+      if (!vals.length || weight <= 0) return vals.slice();
+      const out = [];
+      let last = NaN;
+      for (const v of vals) {
+        if (!Number.isFinite(v)) { out.push(NaN); continue; }
+        last = Number.isFinite(last) ? (last * weight + v * (1 - weight)) : v;
+        out.push(last);
+      }
+      return out;
+    }
+
+    function drawChart(canvas, cfg) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(300, rect.width);
+      const H = 250;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+
+      const pad = { l: 54, r: 18, t: 16, b: 28 };
+      const pw = W - pad.l - pad.r;
+      const ph = H - pad.t - pad.b;
+
+      const xs = cfg.x;
+      if (!xs.length) return;
+      const xMin = Math.min(...xs), xMax = Math.max(...xs);
+      let yVals = [];
+      for (const s of cfg.series) yVals = yVals.concat(s.y.filter(v => Number.isFinite(v)));
+      if (cfg.markers) yVals = yVals.concat(cfg.markers.map(m => m.y).filter(v => Number.isFinite(v)));
+      if (!yVals.length) yVals = [0, 1];
+      let yMin = cfg.yMin !== undefined ? cfg.yMin : Math.min(...yVals);
+      let yMax = cfg.yMax !== undefined ? cfg.yMax : Math.max(...yVals);
+      if (yMax <= yMin) yMax = yMin + 1;
+      const span = yMax - yMin;
+      if (cfg.yMin === undefined) yMin -= span * 0.08;
+      if (cfg.yMax === undefined) yMax += span * 0.12;
+
+      const mapX = x => pad.l + (xMax === xMin ? pw / 2 : ((x - xMin) / (xMax - xMin)) * pw);
+      const mapY = y => pad.t + ph - ((y - yMin) / (yMax - yMin)) * ph;
+
+      ctx.strokeStyle = "#1a2742";
+      ctx.lineWidth = 1;
+      ctx.fillStyle = "#7f93b2";
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "right";
+      for (let i = 0; i <= 4; i++) {
+        const yv = yMin + ((yMax - yMin) * i) / 4;
+        const py = mapY(yv);
+        ctx.beginPath();
+        ctx.moveTo(pad.l, py);
+        ctx.lineTo(pad.l + pw, py);
+        ctx.stroke();
+        ctx.fillText(cfg.fmt ? cfg.fmt(yv) : yv.toFixed(2), pad.l - 6, py + 4);
+      }
+
+      ctx.textAlign = "center";
+      const xTicks = 6;
+      for (let i = 0; i <= xTicks; i++) {
+        const xv = Math.round(xMin + ((xMax - xMin) * i) / xTicks);
+        ctx.fillText("Step " + xv, mapX(xv), H - 8);
+      }
+
+      if (cfg.stageBoundary) {
+        const px = mapX(cfg.stageBoundary);
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.78)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(px, pad.t);
+        ctx.lineTo(px, pad.t + ph);
+        ctx.stroke();
+        ctx.fillStyle = "#fbbf24";
+        ctx.font = "bold 10.5px sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText("Stage 2 Anneal →", px + 5, pad.t + 11);
+        ctx.restore();
+      }
+
+      if (cfg.ckptLines) {
+        ctx.save();
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = "rgba(168, 85, 247, 0.35)";
+        for (const cl of cfg.ckptLines) {
+          if (cl.step >= xMin && cl.step <= xMax) {
+            const px = mapX(cl.step);
+            ctx.beginPath();
+            ctx.moveTo(px, pad.t);
+            ctx.lineTo(px, pad.t + ph);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      for (const s of cfg.series) {
+        ctx.save();
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = s.width || 2;
+        if (s.dash) ctx.setLineDash(s.dash);
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < xs.length; i++) {
+          const yv = s.y[i];
+          if (!Number.isFinite(yv)) continue;
+          const px = mapX(xs[i]), py = mapY(yv);
+          if (!started) { ctx.moveTo(px, py); started = true; }
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        if (s.dots) {
+          ctx.setLineDash([]);
+          ctx.fillStyle = s.color;
+          for (let i = 0; i < xs.length; i++) {
+            if (!Number.isFinite(s.y[i])) continue;
+            ctx.beginPath();
+            ctx.arc(mapX(xs[i]), mapY(s.y[i]), 3.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      if (cfg.markers && cfg.markers.length) {
+        ctx.save();
+        for (const mk of cfg.markers) {
+          const px = mapX(Math.max(xMin, Math.min(xMax, mk.x)));
+          const py = mapY(mk.y);
+          ctx.fillStyle = mk.color || "#f43f5e";
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(px, py - 5.5);
+          ctx.lineTo(px + 5.5, py);
+          ctx.lineTo(px, py + 5.5);
+          ctx.lineTo(px - 5.5, py);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = mk.textColor || "#fda4af";
+          ctx.font = "bold 10.5px sans-serif";
+          ctx.textAlign = px > pad.l + pw * 0.72 ? "right" : "left";
+          ctx.fillText(mk.label, px + (px > pad.l + pw * 0.72 ? -8 : 8), py - 6);
+        }
+        ctx.restore();
+      }
+
+      canvas._chartMeta = { xs, cfg, pad, pw, ph, xMin, xMax };
+    }
+
+    function bindHover(canvas) {
+      const tip = document.getElementById("tooltip");
+      canvas.onmousemove = (ev) => {
+        const m = canvas._chartMeta;
+        if (!m || !m.xs.length) return;
+        const rect = canvas.getBoundingClientRect();
+        const mx = ev.clientX - rect.left;
+        const ratio = Math.max(0, Math.min(1, (mx - m.pad.l) / m.pw));
+        const targetX = m.xMin + ratio * (m.xMax - m.xMin);
+        let bestIdx = 0, bestDist = Infinity;
+        for (let i = 0; i < m.xs.length; i++) {
+          const d = Math.abs(m.xs[i] - targetX);
+          if (d < bestDist) { bestDist = d; bestIdx = i; }
+        }
+        const stObj = latestData && latestData.steps[bestIdx];
+        const hdr = stObj
+          ? `Global Step ${m.xs[bestIdx]} (${stObj.stage_id === 1 ? "Epoch 1" : "Anneal"} #${stObj.stage_step})`
+          : `Step ${m.xs[bestIdx]}`;
+        let html = `<div style="font-weight:700;margin-bottom:4px">${hdr}</div>`;
+        for (const s of m.cfg.series) {
+          const v = s.y[bestIdx];
+          if (!Number.isFinite(v)) continue;
+          const txt = m.cfg.fmt ? m.cfg.fmt(v) : v.toFixed(4);
+          html += `<div><span style="color:${s.color}">●</span> ${s.name}: <b>${txt}</b></div>`;
+        }
+        tip.innerHTML = html;
+        tip.style.display = "block";
+        tip.style.left = Math.min(window.innerWidth - 230, ev.clientX + 14) + "px";
+        tip.style.top = Math.max(12, ev.clientY - 28) + "px";
+      };
+      canvas.onmouseleave = () => { tip.style.display = "none"; };
+    }
+
+    function renderGrid(gridId, prefix, list) {
+      const grid = document.getElementById(gridId);
+      if (grid.children.length !== list.length) {
+        grid.innerHTML = list.map((c, idx) => `
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">${c.title}</div>
+              <div class="legend">${c.series.map(sr => `<span class="leg-item"><i class="swatch" style="background:${sr.color}"></i>${sr.name}</span>`).join("")}</div>
+            </div>
+            <canvas id="${prefix}_${idx}"></canvas>
+          </div>
+        `).join("");
+        list.forEach((_, idx) => bindHover(document.getElementById(`${prefix}_${idx}`)));
+      }
+      list.forEach((c, idx) => drawChart(document.getElementById(`${prefix}_${idx}`), c));
+    }
+
+    function renderAll() {
+      if (!latestData) return;
+      const d = latestData;
+      const s = d.summary;
+      const w = parseInt(document.getElementById("emaSlider").value, 10) / 100;
+      document.getElementById("emaLabel").textContent = w.toFixed(2);
+
+      document.getElementById("hdrSub").textContent =
+        `${d.model_name} · ${d.hardware} · 归档时间 ${d.updated_cst}`;
+
+      const kpis = [
+        { l: "双阶段累计训练步数", v: `${s.total_steps} Steps`, c: "#3b82f6", n: `Stage 1: ${s.stage1_steps}步 · Stage 2 Anneal: ${s.stage2_steps}步` },
+        { l: "Loss 收敛轨迹", v: `${s.initial_loss.toFixed(3)} → ${s.final_loss_ema.toFixed(3)}`, c: "#10b981", n: `最低单步 Loss: ${s.min_loss.toFixed(4)} (Step ${s.min_loss_step})` },
+        { l: "两阶段学习率退火", v: `5e-5 → 2.5e-6`, c: "#f59e0b", n: `Epoch 1 峰值 5e-5 · Anneal 2.5e-5 余弦退火` },
+        { l: "终态梯度范数 Grad Norm", v: s.final_grad_norm.toFixed(4), c: "#06b6d4", n: `全程稳定 0.14–0.25 · 0 NaN / 0 梯度爆炸` },
+        { l: "总训练监督语料规模", v: `${s.total_tokens_billions.toFixed(2)}B Tok`, c: "#a855f7", n: `Anneal 稳态吞吐 ${(s.mean_tok_per_s_stage2 / 1000).toFixed(1)}K tok/s (${s.mean_step_time_stage2_s}s/步)` },
+        { l: "Claude Code 30题盲测跃升", v: `${s.cc30_base_score} → ${s.cc30_final_score}`, c: "#10b981", n: `较 Base 27B 净涨 +${s.cc30_gain} 分 (Open-10: 57.80)` }
+      ];
+      document.getElementById("kpiRow").innerHTML = kpis.map(k => `
+        <div class="kpi">
+          <div class="k-label">${k.l}</div>
+          <div class="k-val" style="color:${k.c}">${k.v}</div>
+          <div class="k-note">${k.n}</div>
+        </div>
+      `).join("");
+
+      const xs = d.steps.map(st => st.global_step);
+      const lossRaw = d.steps.map(st => st.loss);
+      const lossSmooth = smoothSeries(lossRaw, w);
+      const gNormRaw = d.steps.map(st => st.grad_norm);
+      const gNormSmooth = smoothSeries(gNormRaw, w);
+      const lrMicro = d.steps.map(st => st.lr * 1e5);
+      const tokPerSK = d.steps.map(st => st.tok_per_s > 0 ? st.tok_per_s / 1000 : NaN);
+      const tokPerSKSm = smoothSeries(tokPerSK, w * 0.7);
+      const tokStepM = d.steps.map(st => st.tokens_per_step / 1e6);
+      const stepTime = d.steps.map(st => (st.step_time_s > 0 && st.step_time_s < 120) ? st.step_time_s : NaN);
+      const stepTimeSm = smoothSeries(stepTime, w * 0.7);
+      const tflops = smoothSeries(d.steps.map(st => st.tflops_per_gpu > 0 ? st.tflops_per_gpu : NaN), w * 0.6);
+
+      const ckptLines = d.checkpoints.filter(c => c.global_step > 0).map(c => ({ step: c.global_step, key: c.key }));
+      const lossMarkers = d.checkpoints.filter(c => c.global_step > 0 && c.loss_ema).map(c => ({
+        x: c.global_step,
+        y: c.loss_ema,
+        label: c.key.replace("anneal_final_", "final_"),
+        color: "#a855f7",
+        textColor: "#e9d5ff"
+      }));
+
+      // Build checkpoint blind eval series aligned on sparse x or markers
+      const evalPointsFast = xs.map(() => NaN);
+      const evalPointsQvlm = xs.map(() => NaN);
+      const evalPointsTpass = xs.map(() => NaN);
+      const ccMarkers = [];
+      for (const c of d.checkpoints) {
+        const idx = c.global_step <= 1 ? 0 : Math.min(xs.length - 1, c.global_step - 1);
+        if (c.fast20_reward !== null && c.fast20_reward !== undefined) evalPointsFast[idx] = c.fast20_reward;
+        if (c.fast20_q_vlm !== null && c.fast20_q_vlm !== undefined) evalPointsQvlm[idx] = c.fast20_q_vlm;
+        if (c.fast20_t_pass !== null && c.fast20_t_pass !== undefined) evalPointsTpass[idx] = c.fast20_t_pass;
+        if (c.cc30_all !== null && c.cc30_all !== undefined) {
+          ccMarkers.push({
+            x: c.global_step <= 1 ? 1 : c.global_step,
+            y: c.cc30_all,
+            label: `${c.global_step === 0 ? "Base 27B" : "Anneal Final"} CC-30: ${c.cc30_all}`,
+            color: "#10b981",
+            textColor: "#6ee7b7"
+          });
+        }
+      }
+      // Connect non-NaN eval points smoothly via linear interpolation for visual clarity
+      function interpSparse(arr) {
+        const out = arr.slice();
+        let prevIdx = -1;
+        for (let i = 0; i < out.length; i++) {
+          if (Number.isFinite(out[i])) {
+            if (prevIdx >= 0 && i - prevIdx > 1) {
+              for (let j = prevIdx + 1; j < i; j++) {
+                const t = (j - prevIdx) / (i - prevIdx);
+                out[j] = out[prevIdx] + t * (out[i] - out[prevIdx]);
+              }
+            }
+            prevIdx = i;
+          }
+        }
+        return out;
+      }
+
+      const charts = [
+        {
+          title: "1. Stitched Training Loss & EMA Smoothed Loss (Stage 1 Epoch 1 → Stage 2 Anneal Final)",
+          x: xs, stageBoundary: d.stage_boundary_step, ckptLines, markers: lossMarkers,
+          fmt: v => v.toFixed(3),
+          series: [
+            { name: "单步 Raw Loss", y: lossRaw, color: "rgba(59,130,246,0.26)", width: 1.2 },
+            { name: "EMA Smoothed Loss", y: lossSmooth, color: "#3b82f6", width: 2.6 }
+          ]
+        },
+        {
+          title: "2. Smoothed Loss 局部放大趋势 (0.37 – 0.60 区间平稳收敛全貌)",
+          x: xs, stageBoundary: d.stage_boundary_step, ckptLines, yMin: 0.36, yMax: 0.61,
+          fmt: v => v.toFixed(3),
+          series: [
+            { name: "EMA Smoothed Loss", y: lossSmooth, color: "#10b981", width: 2.6 },
+            { name: "强平滑基线 (0.94)", y: smoothSeries(lossRaw, 0.94), color: "#f59e0b", width: 2.0, dash: [5, 3] }
+          ]
+        },
+        {
+          title: "3. Grad Norm 梯度范数曲线 (Warmup 收敛后全程稳定于 0.14–0.24)",
+          x: xs, stageBoundary: d.stage_boundary_step, ckptLines, yMin: 0, yMax: 1.4,
+          fmt: v => v.toFixed(3),
+          series: [
+            { name: "单步 Grad Norm", y: gNormRaw, color: "rgba(168,85,247,0.28)", width: 1.2 },
+            { name: "EMA Grad Norm", y: gNormSmooth, color: "#a855f7", width: 2.4 }
+          ]
+        },
+        {
+          title: "4. Learning Rate 双阶段调度曲线 (×1e-5：Epoch 1 5.0 → Anneal 2.5 → 0.25 余弦退火)",
+          x: xs, stageBoundary: d.stage_boundary_step, ckptLines, yMin: 0,
+          fmt: v => v.toFixed(2) + "e-5",
+          series: [
+            { name: "Learning Rate (×1e-5)", y: lrMicro, color: "#f59e0b", width: 2.5 }
+          ]
+        },
+        {
+          title: "5. 训练吞吐量 Throughput (K tokens/s) & 每步全局 Tokens (M tok/step)",
+          x: xs, stageBoundary: d.stage_boundary_step, ckptLines, yMin: 0,
+          fmt: v => v.toFixed(1),
+          series: [
+            { name: "训练吞吐量 (K tok/s)", y: tokPerSKSm, color: "#06b6d4", width: 2.4 },
+            { name: "单卡有效算力 (TFLOPs/GPU)", y: tflops, color: "#3b82f6", width: 1.9, dash: [4, 3] },
+            { name: "每步 Tokens (M × 30)", y: tokStepM.map(v => v * 30), color: "rgba(16,185,129,0.5)", width: 1.4 }
+          ]
+        },
+        {
+          title: "6. 单步墙钟耗时 Step Time (s) & 检查点盲测得分演进 (Core-20 / Claude Code All-30)",
+          x: xs, stageBoundary: d.stage_boundary_step, ckptLines, markers: ccMarkers, yMin: 0, yMax: 62,
+          fmt: v => v.toFixed(1),
+          series: [
+            { name: "单步训练耗时 Step Time (s)", y: stepTimeSm, color: "rgba(148,163,184,0.55)", width: 1.8, dash: [3, 3] },
+            { name: "Core-20 Fast 盲测总分", y: interpSparse(evalPointsFast), color: "#f59e0b", width: 2.3 },
+            { name: "Core-20 VLM 审美分 Q_vlm", y: interpSparse(evalPointsQvlm), color: "#a855f7", width: 2.1 },
+            { name: "Rubric T-Pass 通过率 (%)", y: interpSparse(evalPointsTpass), color: "#06b6d4", width: 2.0 }
+          ]
+        }
+      ];
+
+      renderGrid("chartGrid", "sftc", charts);
+
+      document.getElementById("ckptTbody").innerHTML = d.checkpoints.map(c => {
+        const isFinal = c.key === "anneal_final_iter387";
+        return `
+          <tr class="${isFinal ? "highlight-row" : ""}">
+            <td style="font-weight:700;color:${isFinal ? "#10b981" : "#e6eefb"}">${c.key}</td>
+            <td>${c.note}</td>
+            <td>${c.global_step === 0 ? "Step 0 (Base)" : `Step ${c.global_step} (#${c.stage_step})`}</td>
+            <td>${c.loss !== null && c.loss !== undefined ? `${c.loss.toFixed(4)} (${c.loss_ema.toFixed(4)})` : "-"}</td>
+            <td>${c.grad_norm !== null && c.grad_norm !== undefined ? c.grad_norm.toFixed(4) : "-"}</td>
+            <td>${c.lr !== null && c.lr !== undefined ? c.lr.toExponential(2) : "-"}</td>
+            <td style="font-weight:700;color:#f59e0b">${c.fast20_reward !== null && c.fast20_reward !== undefined ? c.fast20_reward.toFixed(2) : "-"}</td>
+            <td>${c.fast20_tier1 !== null && c.fast20_tier1 !== undefined ? c.fast20_tier1.toFixed(2) : "-"}</td>
+            <td>${c.fast20_tier2 !== null && c.fast20_tier2 !== undefined ? c.fast20_tier2.toFixed(2) : "-"}</td>
+            <td>${c.fast20_tier3 !== null && c.fast20_tier3 !== undefined ? c.fast20_tier3.toFixed(2) : "-"}</td>
+            <td style="color:#c084fc;font-weight:600">${c.fast20_q_vlm !== null && c.fast20_q_vlm !== undefined ? c.fast20_q_vlm.toFixed(2) : "-"}</td>
+            <td style="color:#06b6d4;font-weight:600">${c.fast20_t_pass !== null && c.fast20_t_pass !== undefined ? c.fast20_t_pass.toFixed(1) + "%" : "-"}</td>
+            <td>${c.fast20_interactive !== null && c.fast20_interactive !== undefined ? c.fast20_interactive.toFixed(0) + "%" : "-"}</td>
+            <td style="font-weight:700;color:#10b981">${c.cc30_all !== null && c.cc30_all !== undefined ? `${c.cc30_all.toFixed(2)} (Core20 ${c.cc30_core20} / Open10 ${c.cc30_open10})` : "Fast-20 Only"}</td>
+          </tr>
+        `;
+      }).join("");
+
+      const keySteps = new Set([1, 289, 347, 348, 443, 635, 735]);
+      const sampled = d.steps.filter(st => keySteps.has(st.global_step) || st.global_step % 15 === 0).reverse();
+      document.getElementById("stepTbody").innerHTML = sampled.map(st => `
+        <tr>
+          <td style="font-weight:600">Step ${st.global_step}</td>
+          <td style="color:${st.stage_id === 1 ? "#60a5fa" : "#fbbf24"}">${st.stage}</td>
+          <td>#${st.stage_step}</td>
+          <td>${st.loss.toFixed(4)}</td>
+          <td style="font-weight:700;color:#10b981">${st.loss_ema.toFixed(4)}</td>
+          <td>${st.grad_norm.toFixed(4)}</td>
+          <td>${st.lr.toExponential(2)}</td>
+          <td>${(st.tokens_per_step / 1e6).toFixed(2)}M</td>
+          <td style="color:#06b6d4">${st.tok_per_s > 0 ? Math.round(st.tok_per_s).toLocaleString() : "-"}</td>
+          <td>${st.tflops_per_gpu > 0 ? st.tflops_per_gpu.toFixed(1) : "-"}</td>
+          <td>${st.step_time_s > 0 ? st.step_time_s.toFixed(2) + "s" : "-"}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function initApp() {
+      try {
+        latestData = await loadPayload();
+        document.getElementById("statusBanner").style.display = "none";
+        document.getElementById("appMain").style.display = "block";
+        renderAll();
+      } catch (e) {
+        document.getElementById("statusBanner").textContent = "加载或解密失败: " + e.message;
+      }
+    }
+
+    document.getElementById("emaSlider").oninput = renderAll;
+    window.addEventListener("resize", () => { if (latestData) renderAll(); });
+    initApp();
+  </script>
+</body>
+</html>
